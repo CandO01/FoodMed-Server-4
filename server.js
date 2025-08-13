@@ -30,7 +30,13 @@ const server = http.createServer(async (req, res) => {
     req.on('data', chunk => body += chunk.toString());
     req.on('end', async () => {
       try {
-        const { question } = JSON.parse(body);
+        const { question, history = [] } = JSON.parse(body);
+
+        //combine history with the new message
+        const messages = [
+          ...history, 
+          { role: 'user', content: question }
+        ]
 
         // 1️⃣ Try to detect location from the question
         const locationMatch = question.match(/in\s+([a-zA-Z\s]+)/i);
@@ -58,7 +64,8 @@ const server = http.createServer(async (req, res) => {
               role: 'user',
               content: `Food data: ${JSON.stringify(allFoods)}. Question: ${question}`
             }
-          ]
+          ],
+          messages
         });
 
         const answer = completion.choices[0].message.content;
