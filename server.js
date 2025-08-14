@@ -30,7 +30,7 @@ const server = http.createServer(async (req, res) => {
     req.on('data', chunk => body += chunk.toString());
     req.on('end', async () => {
       try {
-        const { question } = JSON.parse(body);
+        const { question, history = [] } = JSON.parse(body);
 
         // 1️⃣ Try to detect location from the question
         const locationMatch = question.match(/in\s+([a-zA-Z\s]+)/i);
@@ -46,19 +46,23 @@ const server = http.createServer(async (req, res) => {
         const apiUrl = `https://foodmed-server3.onrender.com/submissions${query}`;
         const allFoods = await fetch(apiUrl).then(r => r.json());
 
+        const messagesToSend = [
+          {
+            role: 'system',
+            content: 'You are FoodMed AI. Answer only using the provided food submissions data. If nothing matches, say so.'
+          },
+          ...history,
+          {
+            role: 'user',
+            content: `Food data: ${JSON.stringify(allFoods)}. Question: ${question}`
+          }
+        ]
+
         // 4️⃣ Pass the filtered/queried data to OpenAI
+
         const completion = await openai.chat.completions.create({
           model: 'gpt-4o-mini',
-          messages: [
-            {
-              role: 'system',
-              content: 'You are FoodMed AI. Answer only using the provided food submissions data. If nothing matches, say so.'
-            },
-            {
-              role: 'user',
-              content: `Food data: ${JSON.stringify(allFoods)}. Question: ${question}`
-            }
-          ]
+          messages: messagesToSend
         });
 
         const answer = completion.choices[0].message.content;
