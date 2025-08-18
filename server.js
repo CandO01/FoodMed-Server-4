@@ -32,33 +32,37 @@ const server = http.createServer(async (req, res) => {
       try {
         const { question, history = [] } = JSON.parse(body);
 
-        // 1️⃣ Try to detect location from the question
-        const locationMatch = question.match(/in\s+([a-zA-Z\s]+)/i);
-        const location = locationMatch ? locationMatch[1].trim() : null;
+        // Detect location and specialty separately
+        let location = null, specialty = null;
 
-        // 2️⃣ Build query string
-        let query = '';
-        if (location) {
-          query = `?location=${encodeURIComponent(location)}`;
+        if (/food/i.test(question)) {
+          const match = question.match(/in\s+([a-zA-Z\s]+)/i);
+          location = match ? match[1].trim() : null;
         }
 
-        // 3️⃣ Fetch from submissions endpoint
-        const apiUrl = `https://foodmed-server3.onrender.com/submissions${query}`;
-        const allFoods = await fetch(apiUrl).then(r => r.json());
+        if (/doctor|specialist/i.test(question)) {
+          const match = question.match(/in\s+([a-zA-Z\s]+)/i);
+          specialty = match ? match[1].trim() : null;
+        }
 
+        // Build query strings
+        let query = location ? `?location=${encodeURIComponent(location)}` : '';
+        let query1 = specialty ? `?specialty=${encodeURIComponent(specialty)}` : '';
+
+        // Fetch data
+        const allFoods = await fetch(`https://foodmed-server3.onrender.com/submissions${query}`).then(r => r.json());
+
+        const allDoctors = await fetch(`https://foodmed-firstserver-backup.onrender.com/doctors${query1}`).then(d => d.json());
+
+        // Pass both to OpenAI
         const messagesToSend = [
-          {
-            role: 'system',
-            content: 'You are FoodMed AI. Answer only using the provided food submissions data. If nothing matches, say so.'
-          },
+          { role: 'system', content: 'You are FoodMed AI. Answer only using the provided food and doctor data. If nothing matches, say so.' },
           ...history,
-          {
-            role: 'user',
-            content: `Food data: ${JSON.stringify(allFoods)}. Question: ${question}`
-          }
-        ]
+          { role: 'user', content: `Food data: ${JSON.stringify(allFoods)}. Doctor data: ${JSON.stringify(allDoctors)}. Question: ${question}` }
+        ];
 
-        // 4️⃣ Pass the filtered/queried data to OpenAI
+
+        // Pass the filtered/queried data to OpenAI
 
         const completion = await openai.chat.completions.create({
           model: 'gpt-4o-mini',
@@ -67,10 +71,11 @@ const server = http.createServer(async (req, res) => {
 
         const answer = completion.choices[0].message.content;
 
-        // 5️⃣ Save Q&A in MongoDB
+        // Save Q&A in MongoDB
         await questionAndAnswerCollection.insertOne({
           question,
           location: location || 'unknown',
+          specialty: specialty || 'unknown',
           answer,
           createdAt: new Date(),
         });
